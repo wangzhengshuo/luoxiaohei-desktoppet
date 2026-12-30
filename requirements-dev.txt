@@ -1,0 +1,3 @@
+-r requirements.txt
+# Only used by tools/build_motion_tweens.py; not required to run the pet.
+opencv-python>=4.11,<5

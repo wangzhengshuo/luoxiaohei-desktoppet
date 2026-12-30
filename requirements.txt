@@ -1,0 +1,8 @@
+# Windows 10/11 x64; validated with Python 3.12.
+Pillow>=10.3,<13
+numpy>=1.26,<3
+pystray==0.19.5
+winrt-Windows.Media.Control==3.2.1
+winrt-Windows.Media==3.2.1
+winrt-Windows.Foundation==3.2.1
+winrt-Windows.Foundation.Collections==3.2.1

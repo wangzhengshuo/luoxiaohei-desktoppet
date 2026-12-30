@@ -1,0 +1,35 @@
+# Personal saves, runtime status, microphone preferences and downloaded models.
+/data/*
+!/data/.gitkeep
+
+# Local Python environments and caches.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Secrets and machine-specific files.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local build/distribution output.
+/build/
+/dist/
+*.spec
+!/packaging/desktop-pet.spec
