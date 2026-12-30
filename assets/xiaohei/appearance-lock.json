@@ -1,0 +1,21 @@
+{
+  "original_sha256": {
+    "sprites.png": "abbb5185ec08ba946de69c660aa6274d8fd59eb321d56c309e4daaa02d6cce2d",
+    "locomotion.png": "5ac58ac312d9b301903cdabae17b4622aade28a095bfdddf732e24bef1d0761f",
+    "reactions.png": "5314f07c2132f6e9687b689ca84c6824fcddb4cd7e33d30c14758a51d7f5fb1f",
+    "expressions.png": "f117ec3d8d3924c96c8b89fade3b1c6b2942c92e80928a09117d420be5defb7e"
+  },
+  "walk_sources": [
+    14,
+    13,
+    12,
+    15
+  ],
+  "run_sources": [
+    16,
+    17,
+    18,
+    19
+  ],
+  "steps_per_source": 12
+}
