@@ -27,5 +27,6 @@ Windows 免安装发行包包含该模型，解压后约 65 MB，位于 `_intern
 - [VPet](https://github.com/LorisYounger/VPet)：生活、互动和养成。
 - [Shimeji](https://kilkakon.com/shimeji/affordances.php)：桌面动作与环境互动。
 - [eSheep](https://adrianotiger.github.io/desktopPet/)：桌面和窗口边缘行为。
+- [LuoXiaohei-Desktop-Pet-1.23](https://github.com/liuzhe1234/LuoXiaohei-Desktop-Pet-1.23)：部位互动、挠痒打滚、黑咻陪玩、饭后休息及鼠标小动作的行为参考。参考仓库的 [NOTICE](https://github.com/liuzhe1234/LuoXiaohei-Desktop-Pet-1.23/blob/main/src/xiaohei-mac/NOTICE.md) 对不同来源素材分别说明，不能视为整库角色素材统一获得 MIT 授权。本项目没有导入其中的动画图集或安装、更新代码；新增图集继续以本项目已批准形象为参考生成，互动逻辑独立实现。
 
 第三方项目的代码、素材和商标分别适用其原有权利声明，本项目的许可不替代这些声明。
