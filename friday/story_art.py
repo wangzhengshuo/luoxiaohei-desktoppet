@@ -64,12 +64,25 @@ def render(body,stories,pet,now,tail=None):
             d.rounded_rectangle((174,lip+19,208,min(bottom-5,lip+30)),radius=3,fill=(185,159,131,255)) if bottom-lip>40 else None
         hit=canvas.getchannel('A')
     else:
+        if kind in ('heixiu','heixiu_play'):
+            # A tiny procedural companion; no imported third-party character frames.
+            d=ImageDraw.Draw(canvas)
+            for index in range(2 if kind=='heixiu_play' else 1):
+                a=t*2.2+index*math.pi
+                x=83+index*132+14*math.sin(a)
+                y=222-abs(math.sin(a))*32
+                d.ellipse((x-17,y-22,x+17,y+9),fill=(43,44,50,255),outline=(91,101,113,255),width=1)
+                d.polygon(((x-14,y-15),(x-13,y-28),(x-3,y-20)),fill=(43,44,50,255))
+                d.polygon(((x+4,y-20),(x+13,y-28),(x+15,y-13)),fill=(43,44,50,255))
+                for ex in (x-7,x+5):
+                    d.ellipse((ex-3,y-13,ex+3,y-5),fill=(187,224,178,255))
+                    d.ellipse((ex-1,y-12,ex+1,y-7),fill=(31,35,37,255))
         if kind=='shadow':
             d=ImageDraw.Draw(canvas);alpha=round(55*min(smooth(t/.5),smooth((5.5-t)/.6)))
             d.ellipse((174,218,257,239),fill=(100,117,134,alpha))
             d.polygon(((187,222),(188,212),(201,219),(224,219),(238,211),(241,225)),fill=(100,117,134,alpha))
-        dx=3*math.sin(t*math.pi/1.6) if kind=='nuzzle' else 0
-        dy=2*math.sin(t*math.pi/1.6) if kind=='nuzzle' else 0
+        dx=3*math.sin(t*math.pi/1.6) if kind in ('nuzzle','rub','sniff','invite') else 0
+        dy=2*math.sin(t*math.pi/1.6) if kind in ('nuzzle','rub') else 0
         canvas.alpha_composite(body,(round(dx),round(dy)))
         if kind=='nuzzle':hit=canvas.getchannel('A')
         if kind=='bone':

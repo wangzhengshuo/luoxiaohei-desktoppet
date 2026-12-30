@@ -55,6 +55,11 @@ class PetLife:
         self.next_decision=now+delay
 
     def begin_sleep(self,now):
+        # Every production sleep entry shares this physical-location check.
+        if self.pet.stories and not self.pet.stories.can_sleep():
+            self.pet.sleeping=False
+            self.pet.stories.request_rest(now,sleep=True)
+            return False
         self.initialize(now)
         self.resume_mode=self.pet.motion.mode if self.pet.motion.mode in ("roam","follow","stay","window") else "roam"
         self.routine=None
@@ -64,9 +69,19 @@ class PetLife:
         self.was_away=self.last_idle>45
         self.return_pending=False
         self.wake_walk=False
+        return True
+
+    def request_sleep(self,now):
+        if not self.begin_sleep(now):return False
+        self.pet.sleeping=True
+        self.pet.following=False
+        self.pet.destination=None
+        self.pet.motion.set_mode('window' if not self.pet.stories and self.resume_mode=='window' else 'stay',now)
+        return True
 
     def wake(self,now):
         pet=self.pet
+        if pet.stories:pet.stories.cancel_rest(now)
         pet.sleeping=False
         pet.motion.set_mode(self.resume_mode,now)
         pet.react("sleepy","",now,2.)
@@ -154,6 +169,10 @@ class PetLife:
                 self.sleep_began+=dt;self.sleep_until+=dt
             return
         if pet.sleeping:
+            if pet.stories and not pet.stories.can_sleep():
+                pet.sleeping=False;self.sleep_began=None
+                pet.stories.request_rest(now,sleep=True)
+                return
             if self.sleep_began is None:self.begin_sleep(now)
             elapsed=now-self.sleep_began
             if self.enabled and ((self.return_pending and elapsed>=15) or (now>=self.sleep_until and pet.energy>=35) or elapsed>300):
@@ -187,9 +206,7 @@ class PetLife:
             self.start(kind,now,2.6)
             return
         if (pet.energy<25 or idle_seconds>180) and now>self.next_nap:
-            self.begin_sleep(now)
-            pet.sleeping=True
-            pet.motion.set_mode("window" if self.resume_mode=="window" else "stay",now)
+            self.request_sleep(now)
             return
         if now<self.next_decision or pet.motion.mode in ("follow","play","climb"):
             return

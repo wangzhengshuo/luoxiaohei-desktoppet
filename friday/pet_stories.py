@@ -4,6 +4,7 @@ import math
 from .habitat import ledge_options,occupied,intersects
 from .pet_habits import PetHabits
 from .windows_state import nearest_area
+from .pet_reactions import REACTIONS,reaction_pose
 
 
 def smooth(t):
@@ -21,7 +22,9 @@ class Story:
 
 
 class PetStories:
-    kinds=('box','bone','tail','shadow','insect','gift','fish','pack','nuzzle','contented','home')
+    idle_kinds=('box','shadow','insect','gift','tail','tickle','roll','runplay','wave','heixiu',
+                'heixiu_play','celebrate','stare','bored','yawn','face_wash','paw_lick','listen')
+    kinds=('box','bone','tail','shadow','insect','gift','fish','pack','nuzzle','contented','home')+tuple(REACTIONS)
     def __init__(self,pet,habitat,memory_path=None):
         self.pet=pet;self.habitat=habitat;self.memory=PetHabits(memory_path)
         habitat.habits=self.memory;pet.stories=self
@@ -34,6 +37,8 @@ class PetStories:
         self._stroke_point=None;self._stroke_time=0.;self._stroke_distance=0.;self._last_nuzzle=-100.;self._touches=[]
         self.blanket=0.
         self.last_stop=''
+        self.rest_intent=None;self.next_rest=0.;self.play_began=None
+        self.meal_day=None
         self._place_home()
 
     @property
@@ -58,7 +63,7 @@ class PetStories:
         return 100*(1-smooth((t-6.4)/1.2))
     @property
     def blocks_planner(self):
-        return bool(self.scene and (self.kind!='gift' or self.scene.data.get('ground')))
+        return bool(self.rest_intent or self.scene and (self.kind!='gift' or self.scene.data.get('ground')))
     @property
     def mood(self):
         return {'box':'playful','bone':'content','tail':'playful','shadow':'curious','insect':'curious',
@@ -69,6 +74,7 @@ class PetStories:
     def pose(self):
         if not self.scene:return None
         t=self.elapsed
+        if self.kind in REACTIONS:return reaction_pose(self.kind,t)
         if self.kind=='box':return 'playing' if self.scene.phase=='poke' else 'curious'
         if self.kind=='bone':return 'eating' if t<1 else 'grooming' if t<4.5 else 'curious'
         if self.kind=='tail':return 'curious'
@@ -89,11 +95,14 @@ class PetStories:
         self.last_stop=reason
         if self.scene and complete:
             self.completed[self.kind]+=1
+            if self.kind in ('chicken','snack'):
+                self.queue('snack' if self.kind=='chicken' else 'full',now+1.,60)
+            elif self.kind=='full':self.rest_intent={'sleep':False}
             cost={'box':.5,'tail':1.1,'shadow':.3,'insect':.8,'gift':1.2}.get(self.kind,0)
             self.pet.energy=max(0.,self.pet.energy-cost)
         self.scene=None;self.insect=None;self.fish=None
         self.pet.motion.story_hold=False;self.pet.motion.story_target=None
-        self.next_story=now+self.pet.motion.random.uniform(65,115)
+        self.next_story=now+self.pet.motion.random.uniform(28,52)
 
     def phase(self,name,now):self.scene.phase=name;self.scene.phase_at=now
 
@@ -102,9 +111,16 @@ class PetStories:
         if self.active:self.stop(now)
         self.now=now
         durations={'box':9.,'bone':6.,'tail':5.5,'shadow':5.5,'insect':10.,'gift':35.,'fish':35.,'pack':4.8,'nuzzle':1.6,'contented':5.,'home':45.}
-        self.scene=Story(kind,now,durations[kind],phase_at=now)
+        duration=durations.get(kind,REACTIONS.get(kind,(4.,))[0])
+        self.scene=Story(kind,now,duration,phase_at=now)
         self.pet.destination=None
         self.pet.motion.story_hold=True;self.pet.motion.story_target=None
+        if kind=='runplay':
+            if self.habitat.current:
+                self.stop(now);return False
+            self.scene.data['origin']=(self.pet.x,self.pet.y)
+            offset=210*self.pet.scale*(1 if self.pet.x<(self.pet.bounds[0]+self.pet.bounds[2]-self.pet.width)/2 else -1)
+            self.scene.data['goal']=self.pet.clamp(self.pet.x+offset,self.pet.motion.ground())
         if kind=='tail':
             if self.habitat.current or abs(self.pet.y-self.pet.motion.ground())>18:
                 self.stop(now);return False
@@ -120,6 +136,7 @@ class PetStories:
         return True
 
     def on_action(self,action,now):
+        if action not in ('sleep',):self.cancel_rest(now)
         if action=='feed':self.queue('bone',now+3.2)
         if self.kind=='box' and action in ('pat','hug'):
             self.phase('poke',now);self.scene.duration=max(self.scene.duration,now-self.scene.began+2)
@@ -136,6 +153,9 @@ class PetStories:
         self._place_home()
         x,y=self.home_render_point;s=self.pet.scale
         self.home_visible=self._clear((x,y,x+208*s,y+44*s))
+        if self.at_home():
+            edit=(self.caret[0]-100,self.caret[1]-80,self.caret[2]+100,self.caret[3]+80) if self.caret else None
+            self.home_visible=not intersects((x,y,x+208*s,y+44*s),edit)
 
     def _place_home(self):
         # One physical home on one monitor; visiting windows never relocates it.
@@ -158,6 +178,29 @@ class PetStories:
         return bool(self.home_point and not self.habitat.current
                     and math.dist((self.pet.x,self.pet.y),self.home_point)<max(3.,22*self.pet.scale))
 
+    def can_sleep(self):
+        m=self.pet.motion
+        return self.at_home() and not (m.airborne or m.jumping or m.dragging)
+
+    def request_rest(self,now,*,sleep=False):
+        self.rest_intent={'sleep':sleep or bool(self.rest_intent and self.rest_intent['sleep'])}
+        # Asking for sleep is safe from a window, a mouse-follow mode, or low energy.
+        if not self.active and not self.pet.motion.dragging:
+            self._begin_rest(now)
+
+    def cancel_rest(self,now):
+        self.rest_intent=None;self.next_rest=now+180;self.play_began=now
+        if self.kind=='home':self.stop(now,reason='user')
+
+    def _begin_rest(self,now):
+        intent=self.rest_intent
+        if not intent:return
+        self.last_home_trip=now
+        self.start('home',now)
+        self.scene.data['sleep']=intent['sleep']
+        self.scene.data['rest_duration']=self.pet.motion.random.uniform(25,40)
+        self.scene.duration+=self.scene.data['rest_duration']
+
     def _eligible(self,now):
         p=self.pet;m=p.motion
         supported=(self.habitat.phase=='perched' or not self.habitat.current and abs(p.y-m.ground())<18)
@@ -167,7 +210,7 @@ class PetStories:
 
     def update(self,dt,now,*,activity='idle',pointer=None,caret=None,windows=(),busy=False,hover_ready=False,hovering=False,paused=False,idle_seconds=60):
         self.now=now;self.pointer=pointer;self.caret=caret;self.windows=list(windows)
-        responsive=hover_ready and self.kind in ('nuzzle','contented','box')
+        responsive=hover_ready and (self.kind in ('nuzzle','contented','box') or self.kind in REACTIONS)
         near_box=bool(self.kind=='box' and pointer and math.dist(pointer,
             (self.pet.x+144*self.pet.scale,self.pet.y+190*self.pet.scale))<165*self.pet.scale)
         working=busy or activity!='idle' and not responsive or idle_seconds<1.2 and not (hovering or near_box)
@@ -178,6 +221,7 @@ class PetStories:
         self.blanket+=(target-self.blanket)*(1-math.exp(-dt*5))
         if self.pet.life.completed['eating']>self._ate:
             self._ate=self.pet.life.completed['eating'];self.queue('bone',now+.8)
+            if self.pet.fullness<92:self.queue('chicken',now+10,80)
         if self._falling and not self.pet.motion.airborne and self.pet.motion.parachute_count>self._canopies:
             self._canopies=self.pet.motion.parachute_count;self.queue('pack',now+.35)
         self._falling=self.pet.motion.airborne
@@ -185,7 +229,11 @@ class PetStories:
         if self.gift and self.gift.get('kind')=='fish':
             self.gift=None;self.queue('fish',now)
         if self.gift and (now>self.gift['until'] or working or paused or not self._clear((*self.gift['point'],self.gift['point'][0]+44,self.gift['point'][1]+36))):self.gift=None
-        if paused or working or self.pet.motion.dragging or self.pet.energy<22 or min(self.pet.fullness,self.pet.hydration)<28:
+        resting=self.kind=='home' or bool(self.rest_intent)
+        # Media playback can accompany a quiet walk home; actual typing/clicking wins.
+        rest_blocked=busy or paused or hover_ready and not self.can_sleep() or self.pet.motion.dragging
+        if resting and not rest_blocked:working=False
+        if paused or working or self.pet.motion.dragging or (self.pet.energy<22 and not resting) or min(self.pet.fullness,self.pet.hydration)<28:
             if self.kind=='box' and not paused and not self.pet.motion.dragging:
                 if self.scene.phase!='exit':
                     self.scene.data['exit_offset']=self.box_offset;self.phase('exit',now)
@@ -194,23 +242,35 @@ class PetStories:
             elif self.active:self.stop(now,reason='work' if working else 'paused' if paused else 'dragging' if self.pet.motion.dragging else 'needs')
             self.insect=None;return
         if self.active:
-            if hover_ready and self.kind not in ('box','nuzzle','contented'):
+            if hover_ready and self.kind not in ('box','nuzzle','contented') and self.kind not in REACTIONS and not (self.kind=='home' and self.can_sleep()):
                 self.stop(now,reason='hover');return
             self._step_scene(dt,now)
             return
-        if self.next_story is None:self.next_story=now+self.pet.motion.random.uniform(22,38)
+        if self.rest_intent and not rest_blocked and not self.pet.sleeping:
+            self._begin_rest(now);return
+        if self.next_story is None:self.next_story=now+self.pet.motion.random.uniform(12,20)
+        if self.play_began is None:self.play_began=now
+        if (self.enabled and not self.pet.sleeping and not rest_blocked and now>=self.next_rest
+                and self.pet.motion.mode in ('roam','window')
+                and (self.pet.energy<30 or idle_seconds>180 or now-self.play_began>240)):
+            self.request_rest(now,sleep=self.pet.energy<30 or idle_seconds>180);return
         if not self._eligible(now):return
+        import time
+        local=time.localtime()
+        meal=(local.tm_year,local.tm_yday,local.tm_hour)
+        if local.tm_hour in (12,18) and self.meal_day!=meal and self.pet.fullness<90:
+            self.meal_day=meal;self.start('chicken',now);return
         self.pending=[row for row in self.pending if now<row[2]]
         ready=next((row for row in self.pending if now>=row[1]),None)
         if ready:
             self.pending.remove(ready);self.start(ready[0],now);return
         played=sum(self.completed[k] for k in ('box','tail','shadow','insect','gift'))
-        rest_due=self.pet.energy<48 or played>=2 and now-self.last_home_trip>240
+        rest_due=played>=2 and now-self.last_home_trip>240
         if self.home_point and rest_due and not self.at_home() and now-self.last_home_trip>90:
-            self.last_home_trip=now;self.start('home',now);return
+            self.request_rest(now);return
         if now<self.next_story:return
         if not self.bag:
-            self.bag=['box','shadow','insect','gift','tail'];self.pet.motion.random.shuffle(self.bag)
+            self.bag=list(self.idle_kinds);self.pet.motion.random.shuffle(self.bag)
         kind=self.bag.pop()
         if not self.start(kind,now):self.next_story=now+8
 
@@ -297,7 +357,12 @@ class PetStories:
     def _step_scene(self,dt,now):
         s=self.scene;p=self.pet;t=now-s.began
         if t>s.duration:self.stop(now,complete=True);return
-        if self.kind=='tail':
+        if self.kind=='runplay':
+            p.motion.story_target=s.data['goal'] if t<3 else s.data['origin']
+        elif self.kind in ('celebrate','highfive') and t>2.2 and not s.data.get('jumped'):
+            s.data['jumped']=True
+            p.motion.request_jump(p.clamp(p.x+12*p.scale,p.y),now,'play')
+        elif self.kind=='tail':
             origin=s.data['origin'];u=min(1.,t/3.4)
             theta=u*math.pi
             target=p.clamp(origin[0]+18*p.scale*(1-math.cos(theta)),origin[1]-5*p.scale*math.sin(theta))
@@ -339,13 +404,17 @@ class PetStories:
         elif self.kind=='home':
             if s.phase=='travel':
                 p.motion.story_target=self.home_point
-                if self._goal_reached(self.home_point):
+                if self._goal_reached(self.home_point) or self.can_sleep() and math.hypot(p.vx,p.vy)<12:
                     p.motion.story_target=None;self.phase('settle',now)
             elif s.phase=='settle' and now-s.phase_at>1.2:
-                self.stop(now,complete=True)
-                p.life.begin_sleep(now);p.sleeping=True
-                p.life.sleep_until=now+p.motion.random.uniform(50,90)
-                p.motion.set_mode('stay',now)
+                if s.data.get('sleep',True):
+                    self.stop(now,complete=True);self.rest_intent=None
+                    if p.life.request_sleep(now):p.life.sleep_until=now+p.motion.random.uniform(60,110)
+                    self.next_rest=now+240;self.play_began=now
+                elif now-s.phase_at>s.data.get('rest_duration',30):
+                    self.stop(now,complete=True);self.rest_intent=None
+                    self.next_rest=now+240;self.play_began=now
+                    p.motion.ground_only=False
 
     @property
     def local_hour(self):

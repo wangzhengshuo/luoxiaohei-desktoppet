@@ -303,9 +303,10 @@ class WindowHabitat:
             self.phase='sleeping'
         if (self.phase=='perched' and now>=self.sleep_at and self.sleep_allowed
                 and pet.life.action=='idle' and now>pet.emotion_until):
-            pet.life.begin_sleep(now);pet.sleeping=True
-            pet.life.sleep_until=now+motion.random.uniform(50,90)
-            motion.ledge_pose='lounging';self.phase='sleeping';self.naps+=1
+            if pet.life.request_sleep(now):
+                pet.life.sleep_until=now+motion.random.uniform(50,90)
+                motion.ledge_pose='lounging';self.phase='sleeping';self.naps+=1
+            else:self.sleep_at=now+90
 
     def observe(self,surface,motion,now,enabled=True,current_alive=True,*,windows=None,pointer=None,caret=None,typing=False,interacting=False):
         pet=motion.pet

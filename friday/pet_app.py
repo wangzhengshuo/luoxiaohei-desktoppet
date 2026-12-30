@@ -21,6 +21,7 @@ from .pet_art import PetHUD
 from .parachute import CANOPY_PAD
 from .hover_access import HoverAccess
 from .pet_stories import PetStories
+from .pet_reactions import PetGestures
 from .passive_props import PassiveProps
 from .voice import Listener
 from .leisure import FocusTimer
@@ -96,6 +97,10 @@ class PetApp:
         self.root.update_idletasks()
         self.hud = PetHUD(self.root, scale=self.pet.scale)
         self.stories=PetStories(self.pet,self.habitat,self.data_dir/'story-memory.json' if persist else None)
+        self.gestures=PetGestures(self.pet,self.stories)
+        if self.pet.sleeping and not self.stories.can_sleep():
+            self.pet.sleeping=False
+            self.stories.request_rest(time.monotonic(),sleep=True)
         self.props=PassiveProps(self.root)
         self.hud.position = (round(self.pet.x), round(self.pet.y-CANOPY_PAD*self.pet.scale))
         self.root.bind("<ButtonPress-1>", self._press)
@@ -159,7 +164,7 @@ class PetApp:
         try:
             report = {"pid": os.getpid(), "running": not self.closed, "mode": "pet", "character": "luo-xiaohei",
                 "model_enabled": False, "computer_control": False, "screen_capture": False, "sound": False,
-                "portable":FROZEN,"version":"0.1.0",
+                "portable":FROZEN,"version":"0.2.0",
                 "voice_enabled": self.voice_enabled, "voice_ready": bool(self.listener and self.listener.ready and not self.closed),
                 "voice_status": self.voice_status, "emotion": self.pet.emotion, "activity": self.activity,
                 "movement": self.pet.motion.movement, "following": self.pet.following, "sleeping": self.pet.sleeping,
@@ -173,6 +178,8 @@ class PetApp:
                 "automatic_stories":self.stories.enabled,"story":self.stories.kind,
                 "story_completed":self.stories.completed,"home_known":bool(self.stories.home_point),
                 "home_location":"bottom_right","fish_visible":bool(self.stories.fish),
+                "sleep_on_mat_only":True,"at_home":self.stories.at_home(),
+                "rest_pending":bool(self.stories.rest_intent),"gesture_counts":self.gestures.triggered,
                 "home_visible":self.stories.home_visible,"remembered_windows":len(self.stories.memory.windows),
                 "gifts_delivered":self.stories.memory.gifts,"insect_visible":bool(self.stories.insect),"props_passthrough":True,
                 "appearance_locked":True,"gait_frames":48,"animated_tail":True,"curious_stops":self.pet.motion.curious_stops,
@@ -307,7 +314,8 @@ class PetApp:
         self.hover_access.update(now,self.pointer,(self.pet.x,self.pet.y),self.pet_hit,
             buttons=buttons,typing=typing_recent,captured=self.held or self.menu_open,
             disabled=self.clickthrough or self.hidden or self.desktop_locked or self.appearance_panel is not None,
-            airborne=self.pet.motion.airborne or bool(self.pet.motion.jumping))
+            airborne=self.pet.motion.airborne or bool(self.pet.motion.jumping),
+            moving=self.pet.motion.movement in ('walking','running','climb','turning'))
         intent=self.hover_access.should_pause(now)
         if self.hover_access.ready!=self._hand_cursor:
             self._hand_cursor=self.hover_access.ready
@@ -358,7 +366,10 @@ class PetApp:
             busy=buttons or typing_recent,hover_ready=self.hover_access.ready,
             hovering=self.hover_access.pending or self.hover_access.ready,
             paused=self.menu_open or self.hidden or self.desktop_locked or self.appearance_panel is not None,idle_seconds=effective_idle)
-        self.stories.stroke(now,(local_x,local_y),self.hover_access.ready,buttons or self.menu_open)
+        self.gestures.update(now,(local_x,local_y),ready=self.hover_access.ready,held=self.held,
+            hold_seconds=now-getattr(self,'press_at',now),
+            disabled=self.menu_open or self.hidden or self.desktop_locked or self.appearance_panel is not None
+                or self.clickthrough or typing_recent or buttons and not self.held)
         self.pet.tick(dt, now, motion_pointer, held=self.held, hovered=self.hovered,
                       idle_seconds=effective_idle, paused=self.menu_open or self.hidden or self.desktop_locked or self.appearance_panel is not None,context=self.activity)
         self._protect_input(now)
@@ -410,6 +421,7 @@ class PetApp:
         self.root.after(max(1, (100 if self.hidden else 16)-round((time.perf_counter()-tick)*1000)), self._tick)
 
     def _press(self, event):
+        self.press_at=time.monotonic()
         self.held, self.dragged = True, False
         self.origin = (event.x_root, event.y_root, self.pet.x, self.pet.y)
         try:
@@ -423,6 +435,8 @@ class PetApp:
             return
         now = time.monotonic()
         if not self.dragged:
+            if self.pet.sleeping:self.pet.life.wake(now)
+            self.stories.cancel_rest(now)
             self.pet.motion.begin_drag(now)
         self.dragged = True
         self.pet.motion.drag_to(self.origin[2]+dx, self.origin[3]+dy, now)
@@ -444,11 +458,13 @@ class PetApp:
         elif self.double_click:
             self.double_click = False
         else:
-            self.act("pat")
+            now=time.monotonic()
+            if now-getattr(self,'press_at',now)<1.6:
+                self.gestures.click(now,((event.x_root-self.pet.x)/self.pet.scale,(event.y_root-self.pet.y)/self.pet.scale))
 
     def _double(self, event):
         self.double_click = True
-        self.act("dance")
+        self.gestures.click(time.monotonic(),((event.x_root-self.pet.x)/self.pet.scale,(event.y_root-self.pet.y)/self.pet.scale),double=True)
 
     def _menu(self, event=None):
         if self.context_menu:

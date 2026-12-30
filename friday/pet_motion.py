@@ -318,7 +318,7 @@ class MotionController:
             return
         if self.mode=="roam" and target is not None and not self.story_hold:
             target=self.restrict(target)
-        if self.mode=="roam" and now<self.companion_until and self.journey_target is None and now>=self.yielding_until:
+        if self.mode=="roam" and not self.story_hold and now<self.companion_until and self.journey_target is None and now>=self.yielding_until:
             target=None
         escaping=pet.emotion=="pout" and target is not None
         if (hovered and not escaping) or (now<pet.motion_until and not escaping):

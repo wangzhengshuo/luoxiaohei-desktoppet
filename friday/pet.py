@@ -70,6 +70,7 @@ class Pet:
     neglect_stage: str = "content"
     next_social: float = 0.
     stories: object = field(default=None,repr=False)
+    gestures: object = field(default=None,repr=False)
 
     def __post_init__(self):
         self.motion = MotionController(self)
@@ -103,10 +104,7 @@ class Pet:
             self.color = (self.color + 1) % 4
             self.react("happy", "stars", now)
         elif action == "sleep":
-            self.life.begin_sleep(now)
-            self.motion.set_mode("window" if self.life.resume_mode=="window" else "stay",now)
-            self.sleeping, self.following, self.destination = True, False, None
-            self.react("sleeping", "zzz", now, 3.)
+            if self.life.request_sleep(now):self.react("sleeping", "zzz", now, 3.)
         elif action == "wake":
             self.life.wake(now)
         elif action == "feed":

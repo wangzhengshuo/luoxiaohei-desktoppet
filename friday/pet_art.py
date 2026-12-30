@@ -8,6 +8,7 @@ from .layered_window import LayeredWindow
 from .sprite_motion import PaintedMotion
 from .parachute import CANOPY_PAD,compose
 from .story_art import render as render_story
+from .reaction_art import ReactionAnimation
 
 SHEET=HOME/"assets"/"xiaohei"/"sprites.png"
 
@@ -51,6 +52,15 @@ class PetPainter:
         self.poses["sniffing"]=self.poses["looking"]=self.poses["curious"]
         self.poses["pawing"]=self.poses["playing"]
         self.poses["looking"]=(self.poses["curious"][0],self.poses["skeptical"][0],self.poses["curious"][0])
+        for filename,mapping in (
+            ('interactions.png',{'wave':(0,1),'shield':(2,3),'chin':(4,5),'listen':(6,7),
+                'roll':(8,9,10,11),'tickle':(12,13),'yawn':(14,15)}),
+            ('daily-actions.png',{'sniff':(0,1),'paw_tap':(2,3),'highfive':(4,5),'chicken':(6,7),
+                'snack':(8,9),'full':(10,11),'sleep_peek':(12,),'crouch':(14,),'peek_side':(15,)})):
+            if (folder/filename).exists():
+                start=len(self.sprites);self._load(folder/filename,4,trim=True)
+                self.poses.update({name:tuple(start+i for i in offsets) for name,offsets in mapping.items()})
+        self.reaction_art=ReactionAnimation(folder)
         self.motion_art=PaintedMotion()
         self.box_tail=self.sprites[45].crop((228,142,269,226))
         for font in ('C:/Windows/Fonts/msyh.ttc','C:/Windows/Fonts/segoeui.ttf','C:/Windows/Fonts/arial.ttf'):
@@ -70,13 +80,27 @@ class PetPainter:
         self.last_body=None
         self.hit_mask=None
 
-    def _load(self,path,rows):
+    def _load(self,path,rows,trim=False):
         with Image.open(path) as source:
             atlas=source.convert("RGBA")
         cw,ch=atlas.width/4,atlas.height/rows
+        row_edges={'interactions.png':(0,290,556,826,1086),
+                   'daily-actions.png':(0,300,594,869,1086)}.get(path.name)
+        extra_scale=.82 if path.name=='interactions.png' else .77
         for index in range(rows*4):
             row,column=divmod(index,4)
-            cell=atlas.crop((round(column*cw),round(row*ch),round((column+1)*cw),round((row+1)*ch)))
+            y0,y1=row_edges[row:row+2] if row_edges else (round(row*ch),round((row+1)*ch))
+            cell=atlas.crop((round(column*cw),y0,round((column+1)*cw),y1))
+            if trim:
+                box=cell.getchannel('A').point(lambda value:255 if value>45 else 0).getbbox()
+                if box:
+                    cropped=cell.crop(box)
+                    ratio=min(extra_scale,258/cropped.width,218/cropped.height)
+                    cropped=cropped.resize((round(cropped.width*ratio),round(cropped.height*ratio)),Image.Resampling.LANCZOS)
+                    surface=Image.new('RGBA',(WIDTH,HEIGHT))
+                    surface.alpha_composite(cropped,(round(WIDTH/2+(box[0]-cw/2)*ratio),FOOT_Y-cropped.height))
+                    self.sprites.append(surface)
+                    continue
             cell.thumbnail((258,242),Image.Resampling.LANCZOS)
             bounds=cell.getchannel("A").point(lambda value:255 if value>45 else 0).getbbox()
             bottom=bounds[3] if bounds else cell.height
@@ -88,6 +112,7 @@ class PetPainter:
         move=pet.motion.movement
         if move in ("drag","fall","takeoff","pounce","landing"):
             return move
+        if pet.sleeping and pet.gestures and now<pet.gestures.peek_until:return 'sleep_peek'
         if pet.sleeping or move=="napping":
             return "sleeping"
         if pet.stories and pet.stories.active:
@@ -142,9 +167,13 @@ class PetPainter:
         pose,flip=self.pose_key
         elapsed=max(0.,now-self.pose_started)
         body=self._sequence(pose,pet,now,elapsed)
+        remaining=pet.stories.scene.duration-pet.stories.elapsed if pet.stories and pet.stories.active else None
+        tracked=gaze if pet.stories and pet.stories.kind in ('gaze_track','tail_curl','peekaboo') else None
+        body=self.reaction_art.sample(pose,elapsed,body,remaining,tracked)
         body=self.motion_art.sample(pose,pet,now,elapsed,body,self.sprites)
         self.last_body=body
         body=self.motion_art.animate_tail(body,pose,pet,now)
+        body=self.motion_art.posture(body,pose,pet,now)
         if flip:
             body=ImageOps.mirror(body)
         body,self.hit_mask=render_story(body,pet.stories,pet,now,self.box_tail)

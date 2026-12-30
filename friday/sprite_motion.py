@@ -20,6 +20,38 @@ class PaintedMotion:
         self.tail=0.;self.tail_velocity=0.;self.last_time=None
         self.last_tail_offset=0.
         self.last_cycle_index=0
+        self.lean=0.;self.lean_time=None
+
+    def posture(self,image,pose,pet,now):
+        """Tilt a whole painting toward travel, anchored at the feet, then ease upright."""
+        m=pet.motion
+        target=0.
+        speed=abs(pet.vx)/max(.01,pet.scale)
+        if pose=='walking':target=3.+min(3.,speed/40)
+        elif pose=='running':target=7.+min(4.,speed/70)
+        elif pose=='climb':target=11.
+        elif pose=='takeoff':target=8.
+        elif pose=='pounce':
+            target=12.
+            if m.jumping:
+                u=max(0.,min(1.,(now-m.jumping.began-m.jumping.prepare)/m.jumping.duration))
+                target=10.+3.*math.sin(u*math.pi)
+        elif pose=='landing':target=5.
+        dt=min(.08,max(.001,now-self.lean_time)) if self.lean_time is not None else .016
+        self.lean_time=now
+        self.lean+=(target-self.lean)*(1-math.exp(-dt*12))
+        # A roll/chin/meal owns a different outline; do not carry a gait tilt into it.
+        if pose not in ('walking','running','climb','takeoff','pounce','landing','idle','sitting','curious','happy'):
+            self.lean=0.
+        if self.lean<.08:return image
+        from .geometry import FOOT_Y
+        tilted=image.rotate(-self.lean,Image.Resampling.BICUBIC,center=(144,FOOT_Y))
+        bounds=tilted.getchannel('A').point(lambda a:255 if a>45 else 0).getbbox()
+        if bounds:
+            settled=Image.new('RGBA',image.size)
+            settled.alpha_composite(tilted,(0,FOOT_Y-bounds[3]))
+            return settled
+        return tilted
 
     def sample(self,pose,pet,now,elapsed,fallback,sprites):
         motion=pet.motion
@@ -56,7 +88,8 @@ class PaintedMotion:
         dt=min(.04,max(.001,now-self.last_time)) if self.last_time is not None else .016
         self.last_time=now
         moving=pose in ('walking','running','turning','pounce','fall','drag','landing')
-        if pose in ('sleeping','watching','reading','typing','music','stretching','drinking','grooming','pawing','playing'):
+        if pose in ('sleeping','sleep_peek','watching','reading','typing','music','stretching','drinking','grooming','pawing','playing',
+                    'wave','shield','chin','listen','roll','tickle','yawn','sniff','paw_tap','highfive','chicken','snack','full','crouch','peek_side'):
             self.tail*=math.exp(-dt*8)
             return image
         desired=math.sin(pet.motion.gait_phase*math.tau-.5)*3.2 if moving else math.sin(now*1.05)*1.3
